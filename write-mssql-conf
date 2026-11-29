@@ -1,0 +1,83 @@
+#!/bin/sh
+# write-mssql-conf — make sure SQL Server's mssql.conf has the settings this
+# repository relies on, without touching anything else in it.
+#
+# Usage: sudo ./write-mssql-conf [path]   (default /data/mssql/config/mssql.conf)
+#
+# Run by install, update and migrate-logs. The file is bind-mounted to
+# /var/opt/mssql/mssql.conf and SQL Server reads it only at start-up.
+#
+# Each setting is added only when its key is missing from its section, so a
+# value someone has set by hand is kept. The file is rewritten in place (same
+# inode), because a single-file bind mount keeps pointing at the old inode
+# when the file is replaced. Running it again changes nothing.
+set -eu
+
+CONF="${1:-/data/mssql/config/mssql.conf}"
+
+die() {
+    printf '\n\033[31m✗\033[0m %s\n' "$*" >&2
+    exit 1
+}
+
+# ensure <section> <key> <value>: add "key = value" to [section] (creating the
+# section at the end of the file) unless the section already sets the key.
+ensure() {
+    tmp=$(mktemp) || die "could not create a temporary file"
+    awk -v section="[$1]" -v key="$2" -v value="$3" '
+        function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
+        function close_section() {
+            if (in_section && !found) {
+                print key " = " value
+            }
+        }
+        {
+            line = trim($0)
+        }
+        line ~ /^\[.*\]$/ {
+            close_section()
+            in_section = (tolower(line) == tolower(section))
+            if (in_section) {
+                seen = 1
+            }
+            found = 0
+            print
+            next
+        }
+        in_section && line !~ /^[#;]/ {
+            name = line
+            sub(/[ \t]*=.*$/, "", name)
+            if (tolower(name) == tolower(key)) {
+                found = 1
+            }
+        }
+        {
+            print
+        }
+        END {
+            close_section()
+            if (!seen) {
+                if (NR > 0) {
+                    print ""
+                }
+                print section
+                print key " = " value
+            }
+        }
+    ' "$CONF" > "$tmp" || { rm -f "$tmp"; die "could not read $CONF"; }
+    if ! cmp -s "$tmp" "$CONF"; then
+        cat "$tmp" > "$CONF" || { rm -f "$tmp"; die "could not write $CONF"; }
+    fi
+    rm -f "$tmp"
+}
+
+mkdir -p "$(dirname "$CONF")" || die "could not create $(dirname "$CONF")"
+[ -e "$CONF" ] || : > "$CONF" || die "could not create $CONF"
+
+# New databases put their transaction logs on the dedicated log volume.
+ensure filelocation defaultlogdir /var/opt/mssql/logs
+# Turn off usage and diagnostic data collection (CEIP), which is what probes
+# the cloud metadata endpoint (169.254.169.254). This host is not in a cloud.
+ensure telemetry customerfeedback false
+
+chown 10001:0 "$CONF" || die "could not set ownership on $CONF"

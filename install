@@ -38,13 +38,10 @@ mkdir -p /data/restore         || die "could not create /data/restore"
 
 success "Data directories created"
 
-# Write mssql.conf — configure SQL Server to use the dedicated log volume
+# mssql.conf: the dedicated log volume, and usage and diagnostic data (CEIP)
+# turned off. Settings added to the file by hand are kept.
 info "Writing SQL Server configuration..."
-cat > /data/mssql/config/mssql.conf << 'EOF'
-[filelocation]
-defaultlogdir = /var/opt/mssql/logs
-EOF
-chown 10001:0 /data/mssql/config/mssql.conf || die "could not set ownership on mssql.conf"
+"$(dirname "$(readlink -f "$0")")/write-mssql-conf" || die "could not write /data/mssql/config/mssql.conf"
 
 success "SQL Server configuration written"
 
