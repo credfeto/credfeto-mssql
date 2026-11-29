@@ -36,9 +36,22 @@ chown 10001:0 /data/mssql/security || die "could not set permissions on /data/ms
 
 success "Directory permissions set"
 
+# mssql.conf: add any setting this repository needs that the file lacks
+# (settings added by hand are kept). SQL Server only reads it at start-up.
+MSSQL_CONF=/data/mssql/config/mssql.conf
+info "Updating SQL Server configuration..."
+conf_before=$(cksum < "${MSSQL_CONF}" 2>/dev/null || true)
+"$(dirname "$(readlink -f "$0")")/write-mssql-conf" "${MSSQL_CONF}" || die "could not write ${MSSQL_CONF}"
+conf_after=$(cksum < "${MSSQL_CONF}")
+
 # Pull latest images and restart services
 docker compose pull  || die "could not pull latest images"
 docker compose up -d || die "could not start services"
+
+if [ "${conf_before}" != "${conf_after}" ]; then
+    info "Restarting SQL Server to apply the changed mssql.conf..."
+    docker compose restart mssql || die "could not restart SQL Server"
+fi
 
 # Egress lockdown (nftables table inet sql_egress); observation mode unless
 # MSSQL_FIREWALL_ENFORCE=true in .env. See README.md, "Host egress firewall".

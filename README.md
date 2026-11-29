@@ -27,12 +27,18 @@ WATCHTOWER_SCHEDULE=0 0 3 * * *
 
 `install` and `update` run `firewall/configure`, which limits what the SQL Server host and its containers may connect to, the same way as the key server and the DNS servers:
 
-| Filter                                | Traffic                     | Allowed                                                                                                                                                                                                                    |
-|---------------------------------------|-----------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `host_out` (nftables `sql_egress`)    | host -> anywhere            | DNS to the fleet's DNS servers, NTP to the router, HTTPS to the reverse proxies (pacman cache, docker-cache, metrics, key lookups), journald uploads and syslog to monitoring, GitHub, MCR, Docker Hub, Cloudflare, chaotic-aur, pkgstats, the Arch WKD, ICMP |
-| `docker_fwd` (nftables `sql_egress`)  | containers -> outside world | DNS, HTTPS to the reverse proxies (docker-cache), MCR, Docker Hub and Cloudflare (Watchtower)                                                                                                                             |
+| Filter                               | Traffic                     | Allowed                                                                                                                                                                                                                                                       |
+|--------------------------------------|-----------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `host_out` (nftables `sql_egress`)   | host -> anywhere            | DNS to the fleet's DNS servers, NTP to the router, HTTPS to the reverse proxies (pacman cache, docker-cache, metrics, key lookups), journald uploads and syslog to monitoring, GitHub, MCR, Docker Hub, Cloudflare, chaotic-aur, pkgstats, the Arch WKD, ICMP |
+| `docker_fwd` (nftables `sql_egress`) | containers -> outside world | DNS, HTTPS to the reverse proxies (docker-cache), MCR, Docker Hub and Cloudflare (Watchtower)                                                                                                                                                                 |
 
-Only new outbound connections are filtered. SQL Server's clients connecting in on 1433 (the Technitium DNS servers' query logs and other apps) and SSH are not affected: replies to them are established traffic, which the table always accepts. SQL Server itself is given no outside access; its telemetry is already blocked by the fleet's DNS block list.
+Only new outbound connections are filtered. SQL Server's clients connecting in on 1433 (the Technitium DNS servers' query logs and other apps) and SSH are not affected: replies to them are established traffic, which the table always accepts. SQL Server itself is given no outside access; its telemetry is already blocked by the fleet's DNS block list, and usage and diagnostic data collection is turned off in `mssql.conf` (see below).
+
+SQL Server probes the cloud instance metadata endpoint (`169.254.169.254`, Azure IMDS) to see whether it runs in Azure. This host is not in a cloud, so `docker_fwd` drops that traffic before its logging rule, in observation mode too, and never logs it. The rule has a counter, so you can see whether SQL Server still probes:
+
+```sh
+sudo nft list chain inet sql_egress docker_fwd | grep 169.254.169.254
+```
 
 The whole table, address sets included, is replaced in a single `nft -f` transaction, so a refresh never makes firewalld reload, and a ruleset that fails to load leaves the previous one in place.
 
@@ -54,6 +60,17 @@ then set `MSSQL_FIREWALL_ENFORCE=true` and run `./update`. Straight after enforc
 ```sh
 sudo nft list table inet sql_egress
 ```
+
+## SQL Server configuration
+
+`/data/mssql/config/mssql.conf` is bind-mounted to `/var/opt/mssql/mssql.conf`. `write-mssql-conf`, which `install`, `update` and `migrate-logs` run, makes sure it has these settings:
+
+| Section          | Setting                                | Why                                                          |
+|------------------|----------------------------------------|--------------------------------------------------------------|
+| `[filelocation]` | `defaultlogdir = /var/opt/mssql/logs`  | new databases put their transaction logs on the log volume   |
+| `[telemetry]`    | `customerfeedback = false`             | turns off usage and diagnostic data collection (CEIP)        |
+
+It only adds a setting whose key is missing from its section, so anything added to the file by hand, including a different value for one of these keys, is kept. SQL Server reads the file only at start-up: `update` restarts SQL Server when `write-mssql-conf` changed the file.
 
 ## Changelog
 

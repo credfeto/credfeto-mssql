@@ -12,7 +12,8 @@
 #   2. Updates each database's file location in the SQL Server catalog
 #   3. Stops the SQL Server container
 #   4. Moves the .ldf files from /data/mssql/data to /data/mssql/logs
-#   5. Writes /data/mssql/config/mssql.conf to set the default log directory
+#   5. Updates /data/mssql/config/mssql.conf (write-mssql-conf) to set the
+#      default log directory
 #   6. Restarts SQL Server via docker compose
 
 set -euo pipefail
@@ -111,12 +112,7 @@ success "Files moved"
 # ── Step 5: write mssql.conf ──────────────────────────────────────────────────
 
 info "Writing SQL Server configuration ..."
-mkdir -p "$CONFIG_DIR"
-cat > "$CONFIG_DIR/mssql.conf" << 'EOF'
-[filelocation]
-defaultlogdir = /var/opt/mssql/logs
-EOF
-chown 10001:0 "$CONFIG_DIR/mssql.conf"
+"$SCRIPT_DIR/write-mssql-conf" "$CONFIG_DIR/mssql.conf" || die "Could not write $CONFIG_DIR/mssql.conf"
 success "Configuration written to $CONFIG_DIR/mssql.conf"
 
 # ── Step 6: restart SQL Server via compose to pick up new bind mount ──────────
