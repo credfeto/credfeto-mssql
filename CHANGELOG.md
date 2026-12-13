@@ -29,6 +29,7 @@ Please ADD ALL Changes to the UNRELEASED SECTION and not a specific release
 
 ### Changed
 - watchtower removes old images and checks on a cron schedule (WATCHTOWER_SCHEDULE, default 06:30)
+- Egress ranges workflow uses the shared commit action instead of git-auto-commit-action
 ### Deprecated
 ### Removed
 ### Deployment Changes
