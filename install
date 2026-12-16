@@ -104,9 +104,10 @@ success "Firewall rules applied"
 docker compose pull  || die "could not pull latest images"
 docker compose up -d || die "could not start services"
 
-# Egress lockdown (nftables table inet sql_egress); observation mode unless
-# MSSQL_FIREWALL_ENFORCE=true in .env. See README.md, "Host egress firewall".
-info "Configuring the host egress firewall..."
-"$(dirname "$(readlink -f "$0")")/firewall/configure" || die "could not configure the host egress firewall"
+# Egress and ingress lockdown (nftables tables inet sql_egress and
+# inet sql_ingress); observation mode unless MSSQL_FIREWALL_ENFORCE=true in
+# .env. See README.md, "Host firewall".
+info "Configuring the host firewall..."
+"$(dirname "$(readlink -f "$0")")/firewall/configure" || die "could not configure the host firewall"
 
 success "SQL Server installed and running"

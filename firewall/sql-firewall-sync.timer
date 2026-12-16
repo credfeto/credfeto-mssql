@@ -1,5 +1,5 @@
 [Unit]
-Description=Periodically re-apply the SQL Server host egress firewall from the repo
+Description=Periodically re-apply the SQL Server host firewall from the repo
 
 [Timer]
 OnBootSec=5min

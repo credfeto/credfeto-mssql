@@ -13,6 +13,7 @@ Please ADD ALL Changes to the UNRELEASED SECTION and not a specific release
 ### Security
 - Host egress firewall (`inet sql_egress` nftables table), in observation mode until enforce is set
 - Containers' cloud metadata probes (169.254.169.254) are dropped in `docker_fwd` without logging
+- Ingress table (`inet sql_ingress`) limits who may connect to port 1433, observe mode until enforced
 ### Added
 - mssql_restore volume at /var/opt/mssql/backup, backed by /data/restore, for backup and restore
 - `migrate-logs` script to move existing user database `.ldf` files to the dedicated log volume
