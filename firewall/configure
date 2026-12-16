@@ -1,7 +1,8 @@
 #!/bin/sh
 
-# Locks the SQL Server host's egress down. Called as root by ../install and
-# ../update, after docker compose has started the containers.
+# Locks the SQL Server host's egress and its published port down. Called as
+# root by ../install and ../update, after docker compose has started the
+# containers, and by firewall/sync.
 #
 # Egress: one nftables table, inet sql_egress, built and loaded by
 # firewall/egress (see there): host_out for what the host itself may connect
@@ -9,17 +10,20 @@
 # address sets included, is replaced in one nft transaction, so a refresh
 # never reloads firewalld and a failed load keeps the previous rules.
 #
-# MSSQL_FIREWALL_ENFORCE=true in .env is the single enforcement knob: the
-# table drops new outbound connections it does not allow. Otherwise (the
-# default, observation mode) unmatched traffic still flows and is only logged,
-# with the prefixes "sql-egress-unmatched: " and
-# "sql-egress-docker-unmatched: ". The same rules serve both modes: run in
-# observation mode, check the log for anything legitimate, then enforce.
+# Ingress: a second table, inet sql_ingress (ingress.nft.template, loaded by
+# sql-ingress-firewall.service before Docker starts), limits who may open new
+# connections to the published SQL Server port 1433. firewalld cannot filter
+# it: Docker DNATs published ports itself, and firewalld accepts all DNATed
+# forwarded traffic before its policies run, so install's firewalld 1433 rules
+# have no effect on the container. SSH is the host's base configuration.
 #
-# Ingress is not handled here: SQL Server's clients (the Technitium DNS
-# servers' query logs and other apps) reach 1433 through install's firewalld
-# rules, and SSH is the host's base configuration. Replies to those inbound
-# connections are established traffic, which the egress table always accepts.
+# MSSQL_FIREWALL_ENFORCE=true in .env is the single enforcement knob for BOTH
+# tables: they drop new connections they do not allow. Otherwise (the
+# default, observation mode) unmatched traffic still flows and is only logged,
+# with the prefixes "sql-egress-unmatched: ", "sql-egress-docker-unmatched: "
+# and "sql-ingress-unmatched: ". The same rules serve both modes: run in
+# observation mode, check the log for anything legitimate, then enforce. A
+# host that already enforces egress enforces ingress as soon as this runs.
 
 set -eu
 
@@ -58,9 +62,22 @@ env_value() {
 }
 
 ENFORCE="false"
+INGRESS_ACTION="counter"
 if [ "$(env_value MSSQL_FIREWALL_ENFORCE)" = "true" ]; then
     ENFORCE="true"
+    INGRESS_ACTION="counter drop"
 fi
+
+CONFIG_DIR="/etc/credfeto-mssql"
+
+# SQL Server's clients, matching the OPNsense rules in front of the host: the
+# notifications VM (the dispatcher), LAN, main Wi-Fi, Work and Tailscale.
+CLIENTS_V4="192.168.150.15 192.168.10.0/24 192.168.80.0/24 192.168.90.0/24 100.64.0.0/10"
+CLIENTS_V6="2a02:8010:61d5:80::/64 2a02:8010:61d5:90::/64 fd7a:115c:a1e0::/48"
+
+nft_list() {
+    printf '%s' "$*" | sed 's/ /, /g'
+}
 
 info "Configuring the egress firewall (enforce ${ENFORCE})..."
 
@@ -92,8 +109,27 @@ systemctl daemon-reload
 systemctl enable sql-firewall-sync.timer > /dev/null 2>&1
 systemctl restart sql-firewall-sync.timer
 
+info "Egress firewall configured (enforce ${ENFORCE})."
+
+# --- The ingress table for the published SQL Server port ---
+info "Configuring the ingress firewall (enforce ${ENFORCE})..."
+install -d -m 755 "${CONFIG_DIR}"
+# The address lists are deliberately unquoted: nft_list joins its arguments.
+# shellcheck disable=SC2086
+sed -e "s|@INGRESS_ACTION@|${INGRESS_ACTION}|" \
+    -e "s|@CLIENTS4@|$(nft_list ${CLIENTS_V4})|" \
+    -e "s|@CLIENTS6@|$(nft_list ${CLIENTS_V6})|" \
+    "${SCRIPT_DIR}/ingress.nft.template" > "${CONFIG_DIR}/ingress.nft.new"
+nft -c -f "${CONFIG_DIR}/ingress.nft.new" || die "ingress.nft does not parse"
+mv "${CONFIG_DIR}/ingress.nft.new" "${CONFIG_DIR}/ingress.nft"
+install -m 644 "${SCRIPT_DIR}/sql-ingress-firewall.service" /etc/systemd/system/sql-ingress-firewall.service
+systemctl daemon-reload
+systemctl enable sql-ingress-firewall.service > /dev/null 2>&1
+# restart re-loads the table atomically (the file deletes and recreates it).
+systemctl restart sql-ingress-firewall.service || die "Failed to load the ingress table"
+
+info "Ingress firewall configured (enforce ${ENFORCE})."
+
 # Record the commit whose firewall config is now live; firewall/sync compares
 # against it.
 git -C "${SCRIPT_DIR}" rev-parse HEAD > "${STATE_DIR}/firewall-applied-head"
-
-info "Egress firewall configured (enforce ${ENFORCE})."
