@@ -15,6 +15,7 @@ Please ADD ALL Changes to the UNRELEASED SECTION and not a specific release
 - Containers' cloud metadata probes (169.254.169.254) are dropped in `docker_fwd` without logging
 - Ingress table (`inet sql_ingress`) limits who may connect to port 1433, observe mode until enforced
 - Development VLAN (192.168.180.0/24, its /64) may reach SQL Server on 1433 through `sql_ingress`
+- Tailscale clients via the OPNsense subnet router (SNAT 192.168.130.1 and its v6) may reach 1433
 ### Added
 - mssql_restore volume at /var/opt/mssql/backup, backed by /data/restore, for backup and restore
 - `migrate-logs` script to move existing user database `.ldf` files to the dedicated log volume

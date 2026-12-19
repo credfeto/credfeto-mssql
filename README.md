@@ -53,14 +53,15 @@ The `Repo: Update egress ranges` workflow regenerates the two range files daily 
 
 A second nftables table, `inet sql_ingress`, limits who may open new connections to the published port 1433. firewalld cannot do this: Docker DNATs published ports itself and firewalld accepts all DNATed forwarded traffic, so the firewalld 1433 rules that `install` adds have no effect on the container. The table's forward chain runs before Docker's and firewalld's (priority `filter - 10`) and only looks at new DNATed connections arriving from outside the Docker bridges.
 
-| Clients              | IPv4               | IPv6                      |
-|----------------------|--------------------|---------------------------|
-| notifications VM     | `192.168.150.15`   |                           |
-| LAN                  | `192.168.10.0/24`  |                           |
-| Main Wi-Fi           | `192.168.80.0/24`  | `2a02:8010:61d5:80::/64`  |
-| Work                 | `192.168.90.0/24`  | `2a02:8010:61d5:90::/64`  |
-| Development          | `192.168.180.0/24` | `2a02:8010:61d5:180::/64` |
-| Tailscale            | `100.64.0.0/10`    | `fd7a:115c:a1e0::/48`     |
+| Clients                                     | IPv4               | IPv6                                     |
+|---------------------------------------------|--------------------|------------------------------------------|
+| notifications VM                            | `192.168.150.15`   |                                          |
+| LAN                                         | `192.168.10.0/24`  |                                          |
+| Main Wi-Fi                                  | `192.168.80.0/24`  | `2a02:8010:61d5:80::/64`                 |
+| Work                                        | `192.168.90.0/24`  | `2a02:8010:61d5:90::/64`                 |
+| Development                                 | `192.168.180.0/24` | `2a02:8010:61d5:180::/64`                |
+| Tailscale                                   | `100.64.0.0/10`    | `fd7a:115c:a1e0::/48`                    |
+| Tailscale via OPNsense (subnet-router SNAT) | `192.168.130.1`    | `2a02:8010:61d5:130:62be:b4ff:fe2c:495f` |
 
 The list matches the OPNsense rules in front of the host; keep the two in step (`CLIENTS_V4` and `CLIENTS_V6` in `firewall/configure`). Container-to-container traffic and connections from the host itself (loopback or its own addresses) never pass this hook, so they are not filtered. `sql-ingress-firewall.service` loads the table at boot before Docker starts, so there is no unfiltered window.
 
