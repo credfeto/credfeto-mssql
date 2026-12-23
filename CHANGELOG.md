@@ -31,6 +31,7 @@ Please ADD ALL Changes to the UNRELEASED SECTION and not a specific release
 - `migrate-logs`: pass `-C` to sqlcmd so ODBC Driver 18 accepts the self-signed certificate
 
 ### Changed
+- SQL ingress allows the new dispatcher VM (192.168.38.10) (#68)
 - watchtower removes old images and checks on a cron schedule (WATCHTOWER_SCHEDULE, default 06:30)
 - Egress ranges workflow uses the shared commit action instead of git-auto-commit-action
 ### Deprecated

@@ -71,11 +71,11 @@ fi
 CONFIG_DIR="/etc/credfeto-mssql"
 
 # SQL Server's clients, matching the OPNsense rules in front of the host: the
-# notifications VM (the dispatcher), LAN, main Wi-Fi, Work and Tailscale.
+# notifications VM (the dispatcher until its cutover), the dispatcher VM, LAN, main Wi-Fi, Work and Tailscale.
 # Tailscale clients routed through the OPNsense subnet router arrive SNATed to
 # the firewall's own Databases-VLAN addresses (192.168.130.1 and its stable
 # SLAAC address), not from the Tailscale ranges, so those are listed too.
-CLIENTS_V4="192.168.150.15 192.168.10.0/24 192.168.80.0/24 192.168.90.0/24 192.168.180.0/24 100.64.0.0/10 192.168.130.1"
+CLIENTS_V4="192.168.150.15 192.168.38.10 192.168.10.0/24 192.168.80.0/24 192.168.90.0/24 192.168.180.0/24 100.64.0.0/10 192.168.130.1"
 CLIENTS_V6="2a02:8010:61d5:80::/64 2a02:8010:61d5:90::/64 2a02:8010:61d5:180::/64 fd7a:115c:a1e0::/48 2a02:8010:61d5:130:62be:b4ff:fe2c:495f"
 
 nft_list() {

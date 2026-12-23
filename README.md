@@ -56,6 +56,7 @@ A second nftables table, `inet sql_ingress`, limits who may open new connections
 | Clients                                     | IPv4               | IPv6                                     |
 |---------------------------------------------|--------------------|------------------------------------------|
 | notifications VM                            | `192.168.150.15`   |                                          |
+| dispatcher VM                               | `192.168.38.10`    |                                          |
 | LAN                                         | `192.168.10.0/24`  |                                          |
 | Main Wi-Fi                                  | `192.168.80.0/24`  | `2a02:8010:61d5:80::/64`                 |
 | Work                                        | `192.168.90.0/24`  | `2a02:8010:61d5:90::/64`                 |
