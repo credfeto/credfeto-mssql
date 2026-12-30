@@ -35,6 +35,7 @@ Please ADD ALL Changes to the UNRELEASED SECTION and not a specific release
 - watchtower removes old images and checks on a cron schedule (WATCHTOWER_SCHEDULE, default 06:30)
 - Egress ranges workflow uses the shared commit action instead of git-auto-commit-action
 - Replaced Watchtower with mssql-update.timer, an hourly ./update at UPDATE_MINUTE (#71)
+- ./update defers a new SQL Server image while the server is busy, for up to 24 hours (#71)
 ### Deprecated
 ### Removed
 ### Deployment Changes

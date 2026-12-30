@@ -148,6 +148,77 @@ ensure_update_timer() {
         as_root systemctl start mssql-update.timer || die "Failed to start mssql-update.timer"
 }
 
+# 0 when the running SQL Server container would be replaced by a different
+# image at up -d (the pull brought a new one, or docker-compose.yml names
+# another). No running container means nothing to cut off: 1.
+mssql_image_changed() {
+    [ "$(as_root docker inspect -f '{{.State.Running}}' "${CONTAINER}" 2>/dev/null)" = "true" ] || return 1
+
+    running_image="$(as_root docker inspect -f '{{.Image}}' "${CONTAINER}")" ||
+        die "could not read the image of the running ${CONTAINER} container"
+    image_ref="$(as_root docker compose config --images mssql)" ||
+        die "could not read the SQL Server image from docker-compose.yml"
+    wanted_image="$(as_root docker image inspect -f '{{.Id}}' "${image_ref}")" ||
+        die "could not read the pulled image ${image_ref}"
+
+    [ "${running_image}" != "${wanted_image}" ]
+}
+
+# Prints how many sessions other than this check's own are reading or writing:
+# running a request or holding an open transaction. Idle pooled connections
+# do not count. sqlcmd runs inside the container with the container's own SA
+# password, so the password never appears on the host.
+busy_sessions() {
+    # shellcheck disable=SC2016 # expanded by the container's shell
+    as_root docker exec "${CONTAINER}" sh -c '
+        for sqlcmd in /opt/mssql-tools18/bin/sqlcmd /opt/mssql-tools/bin/sqlcmd; do
+            if [ -x "${sqlcmd}" ]; then
+                SQLCMDPASSWORD="${MSSQL_SA_PASSWORD}" exec "${sqlcmd}" -S localhost -U sa -C -b -h -1 -W -d master -Q "$1"
+            fi
+        done
+        echo "sqlcmd not found in the container" >&2
+        exit 127
+    ' sh "${BUSY_QUERY}" | tr -d '\r' | grep -E '^[0-9]+$' | tail -n 1
+}
+
+# 0 when SQL Server may be restarted now: idle, or the new image has waited
+# MAX_DEFER_SECONDS already. A failed check counts as busy.
+may_restart_mssql() {
+    busy="$(busy_sessions)" || busy=""
+    if [ "${busy}" = "0" ]; then
+        return 0
+    fi
+
+    now="$(date +%s)"
+    since="$(as_root cat "${DEFERRED_SINCE_FILE}" 2>/dev/null || true)"
+    case "${since}" in
+        '' | *[!0-9]*)
+            since="${now}"
+            as_root install -d -m 755 "${STATE_DIR}" || die "could not create ${STATE_DIR}"
+            printf '%s\n' "${since}" | as_root tee "${DEFERRED_SINCE_FILE}" >/dev/null ||
+                die "could not write ${DEFERRED_SINCE_FILE}"
+            ;;
+    esac
+
+    if [ $((now - since)) -ge "${MAX_DEFER_SECONDS}" ]; then
+        if [ -n "${busy}" ]; then
+            info "forced: the new SQL Server image has been deferred since $(date -d "@${since}"); restarting with ${busy} active session(s)"
+        else
+            info "forced: the new SQL Server image has been deferred since $(date -d "@${since}"); restarting although the busy check failed"
+        fi
+        FORCED=1
+        return 0
+    fi
+
+    if [ -n "${busy}" ]; then
+        info "deferred: ${busy} active session(s)"
+    else
+        info "deferred: the busy check failed"
+        BUSY_CHECK_FAILED=1
+    fi
+    return 1
+}
+
 SELF="$(readlink -f "$0")"
 BASEDIR="$(dirname "${SELF}")"
 ENV_FILE="${BASEDIR}/.env"
@@ -158,6 +229,25 @@ SYSTEMD_DIR="/etc/systemd/system"
 # The minute of the old Watchtower default (0 30 6 * * *), so a host with no
 # schedule in .env keeps its slot.
 DEFAULT_UPDATE_MINUTE="30"
+CONTAINER="mssql"
+# A new SQL Server image waits while the server is busy, for at most
+# MAX_DEFER_SECONDS from the first run that deferred it.
+STATE_DIR="/var/lib/credfeto-mssql"
+DEFERRED_SINCE_FILE="${STATE_DIR}/update-deferred-since"
+MAX_DEFER_SECONDS=86400
+# Busy: a user session other than this one running a request or holding an
+# open transaction. sqlcmd cannot set an application name, so @@SPID is what
+# leaves the check's own session out; the stack has no healthcheck to exclude.
+BUSY_QUERY="SET NOCOUNT ON;
+SELECT COUNT(*) FROM sys.dm_exec_sessions s
+WHERE s.is_user_process = 1
+  AND s.session_id <> @@SPID
+  AND (
+        EXISTS (SELECT 1 FROM sys.dm_exec_requests r WHERE r.session_id = s.session_id)
+     OR s.open_transaction_count > 0
+  );"
+FORCED=0
+BUSY_CHECK_FAILED=0
 
 # --- One run at a time. mssql-update.service takes the lock itself and sets
 # MSSQL_UPDATE_LOCKED; a manual run takes it here and runs this script again
@@ -236,14 +326,33 @@ conf_after=$(as_root cat "${MSSQL_CONF}" | cksum)
 # --- Pull the images; up -d recreates only the containers whose image or
 # config changed (a new SQL Server image restarts SQL Server), and
 # --remove-orphans removes containers of services no longer in
-# docker-compose.yml (the old watchtower).
+# docker-compose.yml (the old watchtower). A new SQL Server image waits while
+# the server is busy: this run leaves the containers alone, and a later run
+# recreates SQL Server on it (which applies any mssql.conf change too), at the
+# latest once it has waited MAX_DEFER_SECONDS.
 info "Updating docker"
 as_root docker compose pull --quiet || die "could not pull latest images"
-as_root docker compose up -d --remove-orphans || die "could not start services"
 
-if [ "${conf_before}" != "${conf_after}" ]; then
-    info "Restarting SQL Server to apply the changed mssql.conf..."
-    as_root docker compose restart mssql || die "could not restart SQL Server"
+recreate=1
+if mssql_image_changed; then
+    info "A new SQL Server image was pulled; checking whether SQL Server is busy..."
+    if ! may_restart_mssql; then
+        recreate=0
+    elif [ "${FORCED}" != "1" ] && ! may_restart_mssql; then
+        # Checked again just before the restart, so a job that started since
+        # the first check is not cut off.
+        recreate=0
+    fi
+fi
+
+if [ "${recreate}" = "1" ]; then
+    as_root docker compose up -d --remove-orphans || die "could not start services"
+    as_root rm -f "${DEFERRED_SINCE_FILE}" || die "could not remove ${DEFERRED_SINCE_FILE}"
+
+    if [ "${conf_before}" != "${conf_after}" ]; then
+        info "Restarting SQL Server to apply the changed mssql.conf..."
+        as_root docker compose restart mssql || die "could not restart SQL Server"
+    fi
 fi
 
 # A pull that moves a tag leaves the previous image dangling once up -d
@@ -261,5 +370,12 @@ if [ "${host_setup}" = "1" ]; then
 fi
 
 ensure_update_timer
+
+if [ "${recreate}" = "0" ]; then
+    # A failed busy check exits non-zero, so it shows in systemctl --failed.
+    [ "${BUSY_CHECK_FAILED}" = "0" ] || die "could not check whether SQL Server is busy; the new image is deferred"
+    success "SQL Server is busy; the new image is deferred to the next update"
+    exit 0
+fi
 
 success "SQL Server updated and running"
