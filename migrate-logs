@@ -1,5 +1,5 @@
 #!/bin/bash
-# migrate-logs — move all user database .ldf files to the dedicated log volume
+# migrate-logs: move all user database .ldf files to the dedicated log volume
 #               and configure SQL Server to use it for future databases.
 #
 # Usage: sudo ./migrate-logs
@@ -34,7 +34,7 @@ success() { printf '\n\033[32m✓\033[0m %s\n' "$*"; }
 SCRIPT_DIR="$(dirname "$(readlink -f "$0")")"
 ENV_FILE="$SCRIPT_DIR/.env"
 
-[ -f "$ENV_FILE" ] || die ".env file not found at $ENV_FILE — copy .env.example to .env and set SA_PASSWORD"
+[ -f "$ENV_FILE" ] || die ".env file not found at $ENV_FILE; copy .env.example to .env and set SA_PASSWORD"
 # shellcheck source=/dev/null
 . "$ENV_FILE"
 
@@ -65,7 +65,7 @@ LOG_FILES=$($SQLCMD $SQLCMD_OPTS \
     | grep '|' || true)
 
 if [ -z "$LOG_FILES" ]; then
-    success "No user database log files found on the data volume — nothing to migrate."
+    success "No user database log files found on the data volume; nothing to migrate."
     exit 0
 fi
 
@@ -104,7 +104,7 @@ while IFS='|' read -r DB_NAME _LOGICAL _OLD_PATH; do
         mv "$SRC" "$DST"
         chown 10001:0 "$DST"
     else
-        info "  WARNING: $SRC not found — SQL Server may have already moved it or it does not exist"
+        info "  WARNING: $SRC not found; SQL Server may have already moved it or it does not exist"
     fi
 done <<< "$LOG_FILES"
 success "Files moved"
@@ -122,6 +122,6 @@ docker compose -f "$SCRIPT_DIR/docker-compose.yml" up -d \
     || die "Could not start container via docker compose"
 success "Container started"
 
-success "Migration complete — all user database log files are now on $LOG_DIR"
+success "Migration complete: all user database log files are now on $LOG_DIR"
 info "New databases will also default to $CONTAINER_LOG_DIR for log files."
 info "Verify all databases came online: docker exec $CONTAINER $SQLCMD_BIN -S localhost -U sa -P '<password>' -Q \"SELECT name, state_desc FROM sys.databases\""

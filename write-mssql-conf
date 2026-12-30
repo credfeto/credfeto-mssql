@@ -1,5 +1,5 @@
 #!/bin/sh
-# write-mssql-conf — make sure SQL Server's mssql.conf has the settings this
+# write-mssql-conf: make sure SQL Server's mssql.conf has the settings this
 # repository relies on, without touching anything else in it.
 #
 # Usage: sudo ./write-mssql-conf [path]   (default /data/mssql/config/mssql.conf)
