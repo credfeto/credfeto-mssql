@@ -34,6 +34,7 @@ Please ADD ALL Changes to the UNRELEASED SECTION and not a specific release
 - SQL ingress allows the new dispatcher VM (192.168.38.10) (#68)
 - watchtower removes old images and checks on a cron schedule (WATCHTOWER_SCHEDULE, default 06:30)
 - Egress ranges workflow uses the shared commit action instead of git-auto-commit-action
+- Replaced Watchtower with mssql-update.timer, an hourly ./update at UPDATE_MINUTE (#71)
 ### Deprecated
 ### Removed
 ### Deployment Changes

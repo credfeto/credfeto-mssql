@@ -18,17 +18,6 @@ services:
       MSSQL_PID: "Developer"
     restart: always
 
-  watchtower:
-    image: nickfedor/watchtower:latest
-    container_name: watchtower
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-    restart: always
-    environment:
-      WATCHTOWER_NOTIFICATIONS_HOSTNAME: sql-server
-      WATCHTOWER_CLEANUP: "true"
-      WATCHTOWER_SCHEDULE: "${WATCHTOWER_SCHEDULE:-0 30 6 * * *}"
-
 volumes:
   mssql_data:
     external: true

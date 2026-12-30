@@ -9,28 +9,41 @@ C# Template
 | main    | [![Build: Pre-Release](https://github.com/credfeto/cs-template/actions/workflows/build-and-publish-pre-release.yml/badge.svg)](https://github.com/credfeto/cs-template/actions/workflows/build-and-publish-pre-release.yml) |
 | release | [![Build: Release](https://github.com/credfeto/cs-template/actions/workflows/build-and-publish-release.yml/badge.svg)](https://github.com/credfeto/cs-template/actions/workflows/build-and-publish-release.yml)             |
 
-## Watchtower update schedule
+## Scheduled updates
 
-The `watchtower` service checks for updated container images on a cron schedule rather than a fixed poll interval,
-and removes the old images after updating (`WATCHTOWER_CLEANUP`).
+`update` installs and enables `mssql-update.timer`, which runs `update` as root through `mssql-update.service` once an hour, at a fixed minute with no random delay. Nothing else updates the containers.
 
-The schedule is set by `WATCHTOWER_SCHEDULE`, which defaults to `0 30 6 * * *` (daily at 06:30).
-It is a 6-field cron expression with seconds first: `seconds minutes hours day-of-month month day-of-week`.
+Each run:
 
-To use a different schedule, set it in the project's `.env` file, for example to check daily at 03:00:
+1. Pulls the checkout (`git pull --ff-only`) and, when that brought new commits, re-runs the new `update` once.
+2. Runs `write-mssql-conf`, pulls the images (`docker compose pull`) and runs `docker compose up -d --remove-orphans`, which recreates only the containers whose image or config changed, then removes dangling images (`docker image prune -f`). A run with nothing new recreates nothing. A new SQL Server image restarts SQL Server at that run, and a changed `mssql.conf` restarts it too.
+3. When run by hand, or when the pull brought new commits, also sets the data directory permissions and runs `firewall/configure`.
+4. Exits non-zero on any failure, so a failed run shows in `systemctl --failed`.
 
-```dotenv
-WATCHTOWER_SCHEDULE=0 0 3 * * *
+A manual `update` and the timer both hold `/run/mssql-update.lock`, so they never overlap: a manual run while the timer's run is active stops with an error, and a timer run while a manual one is active is skipped. As root, `update` runs git as the checkout's owner, so the scheduled pull leaves no root-owned files in the checkout.
+
+| Variable        | Required | Default                               | Description                                                          |
+|-----------------|----------|---------------------------------------|----------------------------------------------------------------------|
+| `UPDATE_MINUTE` | No       | minute of `WATCHTOWER_SCHEDULE`, `30` | Minute past each hour (`0`-`59`) at which `mssql-update.timer` runs. |
+
+When `UPDATE_MINUTE` is unset, the minute comes from the minute field of an old `WATCHTOWER_SCHEDULE` still in `.env` (`0 30 6 * * *` or `30 6 * * *` gives minute `30`), so a host keeps its old Watchtower minute without an `.env` edit; with neither set, the timer runs at minute `30`, the old Watchtower default's minute. A schedule whose minute is not a single number stops `update` before it changes anything: set `UPDATE_MINUTE` instead. After changing `UPDATE_MINUTE`, run `./update` to apply it.
+
+To update by hand and check the timer:
+
+```bash
+sudo ./update
+systemctl list-timers mssql-update.timer
+journalctl -u mssql-update.service --since -1d
 ```
 
 ## Host firewall
 
-`install` and `update` run `firewall/configure`, which limits what the SQL Server host and its containers may connect to, the same way as the key server and the DNS servers:
+`install` and a manual `update` run `firewall/configure`, which limits what the SQL Server host and its containers may connect to, the same way as the key server and the DNS servers:
 
 | Filter                               | Traffic                     | Allowed                                                                                                                                                                                                                                                       |
 |--------------------------------------|-----------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `host_out` (nftables `sql_egress`)   | host -> anywhere            | DNS to the fleet's DNS servers, NTP to the router, HTTPS to the reverse proxies (pacman cache, docker-cache, metrics, key lookups), journald uploads and syslog to monitoring, GitHub, MCR, Docker Hub, Cloudflare, chaotic-aur, pkgstats, the Arch WKD, ICMP |
-| `docker_fwd` (nftables `sql_egress`) | containers -> outside world | DNS, HTTPS to the reverse proxies (docker-cache), MCR, Docker Hub and Cloudflare (Watchtower)                                                                                                                                                                 |
+| `docker_fwd` (nftables `sql_egress`) | containers -> outside world | DNS, HTTPS to the reverse proxies (docker-cache), MCR, Docker Hub and Cloudflare                                                                                                                                                                              |
 
 Only new outbound connections are filtered by `sql_egress`. Replies to inbound connections (SQL Server's clients on 1433, SSH) are established traffic, which the table always accepts. SQL Server itself is given no outside access; its telemetry is already blocked by the fleet's DNS block list, and usage and diagnostic data collection is turned off in `mssql.conf` (see below).
 
@@ -45,7 +58,7 @@ The whole table, address sets included, is replaced in a single `nft -f` transac
 Two timers keep it current:
 
 * `sql-egress-refresh.timer` (30 seconds after boot, then every 10 minutes) rebuilds the table's address sets for destinations without a stable address: names resolved from DNS (each address stays allowed for 7 days after it was last seen), plus GitHub's and Cloudflare's published ranges (`firewall/github-egress-ranges` and `firewall/cloudflare-egress-ranges`). It only loads the table when it differs from the loaded one.
-* `sql-firewall-sync.timer` (every 15 minutes) pulls the checkout and re-runs `firewall/configure` when anything under `firewall/` changed since the commit it last applied. Container changes still wait for `update`.
+* `sql-firewall-sync.timer` (every 15 minutes) pulls the checkout and re-runs `firewall/configure` when anything under `firewall/` changed since the commit it last applied. Container and compose changes are applied by `mssql-update.timer` (see [Scheduled updates](#scheduled-updates)).
 
 The `Repo: Update egress ranges` workflow regenerates the two range files daily and commits any change to main, refusing a list that has shrunk by more than a fifth.
 
