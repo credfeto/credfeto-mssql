@@ -20,7 +20,7 @@ Each run:
 3. When run by hand, or when the pull brought new commits, also sets the data directory permissions and runs `firewall/configure`.
 4. Exits non-zero on any failure, so a failed run shows in `systemctl --failed`.
 
-A manual `update` and the timer both hold `/run/mssql-update.lock`, so they never overlap: a manual run while the timer's run is active stops with an error, and a timer run while a manual one is active is skipped. As root, `update` runs git as the checkout's owner, so the scheduled pull leaves no root-owned files in the checkout.
+A manual `update` and the timer both hold `/run/mssql-update.lock`, so they never overlap: a manual run while the timer's run is active stops with an error, and a timer run while a manual one is active is skipped. `firewall/sync` (`sql-firewall-sync.timer`) holds the same lock while it pulls: a sync that finds it held skips that run, and a timer `update` that finds a sync running waits up to 2 minutes for it. As root, `update` runs git as the checkout's owner, so the scheduled pull leaves no root-owned files in the checkout.
 
 | Variable        | Required | Default                               | Description                                                          |
 |-----------------|----------|---------------------------------------|----------------------------------------------------------------------|
