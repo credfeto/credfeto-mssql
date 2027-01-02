@@ -5,11 +5,13 @@ After=network-online.target docker.service
 
 [Service]
 Type=oneshot
-# The lock a manual ./update takes too, so the two never overlap. A run that
-# finds it held is skipped (exit 75) rather than failed. ./update installs
+# The lock a manual ./update and firewall/sync take too, so no two of them
+# pull the checkout at once. A run waits up to 2 minutes for a firewall sync
+# to finish; one that still finds the lock held (a manual ./update) is
+# skipped (exit 75) rather than failed. ./update installs
 # /usr/local/sbin/mssql-update as a symlink to itself; keep the lock path in
-# sync with ./update.
-ExecStart=/usr/bin/flock -n -E 75 /run/mssql-update.lock /usr/local/sbin/mssql-update
+# sync with ./update and firewall/sync.
+ExecStart=/usr/bin/flock -w 120 -E 75 /run/mssql-update.lock /usr/local/sbin/mssql-update
 SuccessExitStatus=75
 Environment=MSSQL_UPDATE_LOCKED=1
 Environment=MSSQL_UPDATE_TRIGGER=timer

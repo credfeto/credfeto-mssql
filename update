@@ -7,7 +7,8 @@
 # Run it by hand as a user with sudo, or as root. mssql-update.timer runs it
 # as root every hour at UPDATE_MINUTE (see README.md, "Scheduled updates");
 # this script installs and enables that timer itself. A manual run and the
-# timer never overlap: both hold /run/mssql-update.lock.
+# timer never overlap: both hold /run/mssql-update.lock, which firewall/sync
+# also holds while it pulls.
 #
 # A run from the timer with nothing new pulls, finds nothing to do and exits 0.
 # A manual run, or any run that pulled new commits, also sets the data
@@ -222,7 +223,7 @@ may_restart_mssql() {
 SELF="$(readlink -f "$0")"
 BASEDIR="$(dirname "${SELF}")"
 ENV_FILE="${BASEDIR}/.env"
-# Keep in sync with systemd/mssql-update.service.
+# Keep in sync with systemd/mssql-update.service and firewall/sync.
 LOCK_FILE="/run/mssql-update.lock"
 UPDATE_LINK="/usr/local/sbin/mssql-update"
 SYSTEMD_DIR="/etc/systemd/system"
